@@ -1,0 +1,467 @@
+### ============================================
+### Live Streaming Backend - API Testing
+### ============================================
+### Use with VS Code REST Client extension
+### Run requests in order for complete flow
+### ============================================
+
+@baseUrl = http://localhost:3000/api
+
+### ---------- VARIABLES (Updated after requests) ----------
+@adminToken = {{login_admin.response.body.token}}
+@hostToken = {{login_host.response.body.token}}
+@fanToken = {{login_fan.response.body.token}}
+@hostId = {{register_host.response.body.user.id}}
+@videoId1 = {{create_video_1.response.body._id}}
+@videoId2 = {{create_video_2.response.body._id}}
+@playlistId = {{create_playlist.response.body.playlist._id}}
+
+
+### ============================================
+### 1. HEALTH CHECK
+### ============================================
+
+### Health Check
+GET {{baseUrl}}/health
+
+
+### ============================================
+### 2. AUTHENTICATION - Register Users
+### ============================================
+
+### Register Admin User
+# @name register_admin
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "admin123",
+  "role": "admin"
+}
+
+###
+
+### Register Host User
+# @name register_host
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "host@example.com",
+  "password": "host123",
+  "role": "host",
+  "channelSlug": "awesome-channel"
+}
+
+###
+
+### Register Fan User
+# @name register_fan
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "fan@example.com",
+  "password": "fan123",
+  "role": "fan"
+}
+
+
+### ============================================
+### 3. AUTHENTICATION - Login Users
+### ============================================
+
+### Login as Admin
+# @name login_admin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "admin123"
+}
+
+###
+
+### Login as Host
+# @name login_host
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "host@example.com",
+  "password": "host123"
+}
+
+###
+
+### Login as Fan
+# @name login_fan
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "fan@example.com",
+  "password": "fan123"
+}
+
+###
+
+### Get Current User (Admin)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get Current User (Host)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{hostToken}}
+
+
+### ============================================
+### 4. VIDEOS - Create VOD Content (Admin Only)
+### ============================================
+
+### Create Video 1 - Intro (30 minutes)
+# @name create_video_1
+POST {{baseUrl}}/videos
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "title": "Video 2",
+  "url": "http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+  "durationSec": 1800
+}
+
+###
+
+### Create Video 2 - Outro (10 minutes)
+# @name create_video_2
+POST {{baseUrl}}/videos
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "title": "Thanks for Watching - Outro",
+  "url": "https://example.com/videos/outro.mp4",
+  "durationSec": 600
+}
+
+###
+
+### Create Video 3 - Filler Content (20 minutes)
+# @name create_video_3
+POST {{baseUrl}}/videos
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "title": "Behind the Scenes",
+  "url": "https://example.com/videos/bts.mp4",
+  "durationSec": 1200
+}
+
+###
+
+### List All Videos
+GET {{baseUrl}}/videos
+
+###
+
+### Get Single Video
+GET {{baseUrl}}/videos/{{videoId1}}
+
+###
+
+### Update Video (Admin Only)
+PATCH {{baseUrl}}/videos/{{videoId1}}
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "title": "Welcome & Introduction (Updated)"
+}
+
+
+### ============================================
+### 5. PLAYLISTS - Create Hourly Playlist
+### ============================================
+
+### Create Playlist (Admin Only)
+### Note: Adjust hourStart to a time in the near future
+### Total duration MUST equal 3600 seconds (1 hour)
+### Items: Video(30min) -> LIVE(20min) -> Video(10min) = 60min
+# @name create_playlist
+POST {{baseUrl}}/playlists
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "hostId": "{{hostId}}",
+  "hourStart": "2025-11-26T10:57:00.507Z",
+  "items": [
+    {
+      "order": 1,
+      "type": "video",
+      "durationSec": 1800,
+      "videoId": "{{videoId1}}"
+    },
+    {
+      "order": 2,
+      "type": "live",
+      "durationSec": 1200,
+      "liveRoomName": "host-live-session-001"
+    },
+    {
+      "order": 3,
+      "type": "video",
+      "durationSec": 600,
+      "videoId": "{{videoId2}}"
+    }
+  ]
+}
+
+###
+
+### Get Playlist by ID
+GET {{baseUrl}}/playlists/{{playlistId}}
+
+###
+
+### Get Current Playlist for Host
+GET {{baseUrl}}/hosts/{{hostId}}/playlist/now
+
+
+### ============================================
+### 6. LIVEKIT - Token Generation
+### ============================================
+
+### Get Host Token (for publishing stream)
+### Only works during active LIVE slot
+POST {{baseUrl}}/livekit/host-token
+Content-Type: application/json
+Authorization: Bearer {{hostToken}}
+
+###
+
+### Get Viewer Token (Fan watching host's channel)
+### Only works when channel is broadcasting live
+POST {{baseUrl}}/livekit/token
+Content-Type: application/json
+Authorization: Bearer {{fanToken}}
+
+{
+  "hostId": "{{hostId}}"
+}
+
+###
+
+### Get Viewer Token (Admin watching)
+POST {{baseUrl}}/livekit/token
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "hostId": "{{hostId}}"
+}
+
+
+### ============================================
+### 7. PLAYLIST MANAGEMENT
+### ============================================
+
+### Cancel Playlist (Admin Only)
+### Uncomment to cancel a scheduled playlist
+# DELETE {{baseUrl}}/playlists/{{playlistId}}
+# Authorization: Bearer {{adminToken}}
+
+
+### ============================================
+### 8. WEBHOOK TESTING (LiveKit)
+### ============================================
+### 
+### ⚠️ IMPORTANT: Webhooks require proper signature verification
+### 
+### These requests will FAIL without proper LiveKit webhook signatures.
+### Use the test script instead: npm run test:webhook
+### 
+### The webhook endpoint verifies signatures using LIVEKIT_API_KEY and LIVEKIT_API_SECRET.
+### In production, LiveKit automatically signs all webhook requests.
+### 
+### To test webhooks locally:
+### 1. Make sure LIVEKIT_API_KEY and LIVEKIT_API_SECRET are set in .env
+### 2. Run: npm run test:webhook
+### 
+### This will send properly signed webhook events including:
+### - room_started
+### - participant_joined
+### - participant_left (triggers early transition)
+### - track_published
+### - room_finished
+### 
+### ============================================
+
+### ⚠️ This will fail - webhooks need proper signatures
+### Use: npm run test:webhook instead
+# POST {{baseUrl}}/livekit/webhook
+# Content-Type: application/json
+# Authorization: invalid-signature-for-testing
+# 
+# {
+#   "event": "room_started",
+#   "room": {
+#     "name": "host-live-session-001",
+#     "sid": "RM_test123"
+#   }
+# }
+
+
+### ============================================
+### 9. ALTERNATIVE PLAYLIST EXAMPLES
+### ============================================
+
+### Playlist with Multiple Live Slots (separated by video)
+### Total: 1800 + 600 + 600 + 600 = 3600 sec = 1 hour
+# POST {{baseUrl}}/playlists
+# Content-Type: application/json
+# Authorization: Bearer {{adminToken}}
+# 
+# {
+#   "hostId": "{{hostId}}",
+#   "hourStart": "2025-11-26T16:00:00.000Z",
+#   "items": [
+#     {
+#       "order": 1,
+#       "type": "video",
+#       "durationSec": 1800,
+#       "videoId": "{{videoId1}}"
+#     },
+#     {
+#       "order": 2,
+#       "type": "live",
+#       "durationSec": 600,
+#       "liveRoomName": "live-slot-1"
+#     },
+#     {
+#       "order": 3,
+#       "type": "video",
+#       "durationSec": 600,
+#       "videoId": "{{videoId2}}"
+#     },
+#     {
+#       "order": 4,
+#       "type": "live",
+#       "durationSec": 600,
+#       "liveRoomName": "live-slot-2"
+#     }
+#   ]
+# }
+
+
+### ============================================
+### 10. ERROR CASES (for testing validation)
+### ============================================
+
+### Try to create playlist without auth (should fail 401)
+POST {{baseUrl}}/playlists
+Content-Type: application/json
+
+{
+  "hostId": "{{hostId}}",
+  "hourStart": "2025-11-26T17:00:00.000Z",
+  "items": []
+}
+
+###
+
+### Try to create playlist as Fan (should fail 403)
+POST {{baseUrl}}/playlists
+Content-Type: application/json
+Authorization: Bearer {{fanToken}}
+
+{
+  "hostId": "{{hostId}}",
+  "hourStart": "2025-11-26T17:00:00.000Z",
+  "items": []
+}
+
+###
+
+### Try to create playlist with wrong duration (should fail 400)
+### Total here is only 1800 sec, not 3600
+POST {{baseUrl}}/playlists
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "hostId": "{{hostId}}",
+  "hourStart": "2025-11-26T18:00:00.000Z",
+  "items": [
+    {
+      "order": 1,
+      "type": "video",
+      "durationSec": 1800,
+      "videoId": "{{videoId1}}"
+    }
+  ]
+}
+
+###
+
+### Try consecutive live items (should fail 400)
+POST {{baseUrl}}/playlists
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "hostId": "{{hostId}}",
+  "hourStart": "2025-11-26T19:00:00.000Z",
+  "items": [
+    {
+      "order": 1,
+      "type": "live",
+      "durationSec": 1800,
+      "liveRoomName": "live-1"
+    },
+    {
+      "order": 2,
+      "type": "live",
+      "durationSec": 1800,
+      "liveRoomName": "live-2"
+    }
+  ]
+}
+
+
+### ============================================
+### SOCKET.IO TESTING
+### ============================================
+### Socket.IO connections cannot be tested via HTTP
+### Use the following JavaScript in browser console or Node.js:
+###
+### import { io } from "socket.io-client";
+### 
+### const socket = io("http://localhost:3000", {
+###   auth: { token: "YOUR_JWT_TOKEN" }
+### });
+### 
+### socket.on("connect", () => {
+###   console.log("Connected:", socket.id);
+###   socket.emit("join-channel", "HOST_ID_HERE");
+### });
+### 
+### socket.on("channel-joined", (data) => {
+###   console.log("Joined channel:", data);
+### });
+### 
+### socket.on("current-item", (data) => {
+###   console.log("Current item:", data);
+### });
+### 
+### socket.on("channel-offline", (data) => {
+###   console.log("Channel offline:", data);
+### });
+### ============================================
+
