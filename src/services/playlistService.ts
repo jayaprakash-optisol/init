@@ -1,6 +1,11 @@
 import { Types } from "mongoose";
 import { Playlist, IPlaylistDocument, IPlaylistItem, Video, User } from "../models";
 import { schedulePlaylistJobs } from "../queues/playlistQueue";
+import { env } from "../config/env";
+
+// Minimum playlist duration: 180 seconds (3 min) in dev, 3600 seconds (1 hour) in production
+const MIN_PLAYLIST_DURATION = env.isDev ? 180 : 3600;
+const REQUIRED_PLAYLIST_DURATION = env.isDev ? null : 3600; // null means no exact requirement in dev
 
 export interface CreatePlaylistInput {
   hostId: string;
@@ -18,10 +23,19 @@ export interface CreatePlaylistInput {
  * Validate playlist items before creation
  */
 async function validatePlaylistItems(items: CreatePlaylistInput["items"]): Promise<void> {
-  // Check total duration equals 1 hour
+  // Check total duration
   const totalDuration = items.reduce((sum, item) => sum + item.durationSec, 0);
-  if (totalDuration !== 3600) {
-    throw new Error(`Playlist must be exactly 1 hour. Got: ${totalDuration} seconds`);
+
+  if (REQUIRED_PLAYLIST_DURATION !== null) {
+    // Production: require exactly 1 hour
+    if (totalDuration !== REQUIRED_PLAYLIST_DURATION) {
+      throw new Error(`Playlist must be exactly 1 hour. Got: ${totalDuration} seconds`);
+    }
+  } else {
+    // Dev mode: just require minimum duration
+    if (totalDuration < MIN_PLAYLIST_DURATION) {
+      throw new Error(`Playlist must be at least ${MIN_PLAYLIST_DURATION} seconds. Got: ${totalDuration} seconds`);
+    }
   }
 
   // Check no consecutive live items
@@ -36,12 +50,46 @@ async function validatePlaylistItems(items: CreatePlaylistInput["items"]): Promi
   const videoIds = items.filter((item) => item.type === "video" && item.videoId).map((item) => item.videoId);
 
   if (videoIds.length > 0) {
+    // Validate ObjectId format first
+    const invalidIds: string[] = [];
+    const validIds: Types.ObjectId[] = [];
+
+    for (const videoId of videoIds) {
+      if (!videoId || typeof videoId !== "string") {
+        invalidIds.push(String(videoId));
+        continue;
+      }
+      if (!Types.ObjectId.isValid(videoId)) {
+        invalidIds.push(videoId);
+        continue;
+      }
+      validIds.push(new Types.ObjectId(videoId));
+    }
+
+    if (invalidIds.length > 0) {
+      throw new Error(
+        `Invalid video ID format: ${invalidIds.join(", ")}. ` +
+          `Video IDs must be valid MongoDB ObjectIds (24 character hex string).`
+      );
+    }
+
+    // Get unique IDs (same video can be used multiple times in playlist)
+    const uniqueIds = Array.from(new Set(validIds.map((id) => id.toString()))).map((id) => new Types.ObjectId(id));
+
     const videos = await Video.find({
-      _id: { $in: videoIds },
+      _id: { $in: uniqueIds },
       isActive: true,
     });
-    if (videos.length !== videoIds.length) {
-      throw new Error("One or more video IDs are invalid or inactive");
+
+    // Check that all unique video IDs exist and are active
+    const foundIds = new Set(videos.map((v) => v._id.toString()));
+    const missingIds = uniqueIds.filter((id) => !foundIds.has(id.toString()));
+
+    if (missingIds.length > 0) {
+      throw new Error(
+        `One or more video IDs are invalid or inactive. ` +
+          `Missing or inactive IDs: ${missingIds.map((id) => id.toString()).join(", ")}`
+      );
     }
   }
 
@@ -66,9 +114,10 @@ export async function createPlaylist(input: CreatePlaylistInput): Promise<IPlayl
   // Validate items
   await validatePlaylistItems(input.items);
 
-  // Calculate hour end
+  // Calculate playlist end based on actual total duration
+  const totalDuration = input.items.reduce((sum, item) => sum + item.durationSec, 0);
   const hourStart = new Date(input.hourStart);
-  const hourEnd = new Date(hourStart.getTime() + 3600 * 1000); // +1 hour
+  const hourEnd = new Date(hourStart.getTime() + totalDuration * 1000);
 
   // Check for overlapping playlists
   const overlapping = await Playlist.findOne({

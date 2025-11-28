@@ -56,13 +56,13 @@ REDIS_PORT=6379
 JWT_SECRET=your-super-secret-jwt-key-change-in-production
 JWT_EXPIRES_IN=7d
 
-# LiveKit
-LIVEKIT_API_KEY=your-livekit-api-key
-LIVEKIT_API_SECRET=your-livekit-api-secret
+# LiveKit (use these values with docker-compose)
+LIVEKIT_API_KEY=devkey
+LIVEKIT_API_SECRET=devsecret123456789012345678901234
 LIVEKIT_HOST=ws://localhost:7880
 
 # Webhook
-LIVEKIT_WEBHOOK_SECRET=your-webhook-secret
+LIVEKIT_WEBHOOK_SECRET=devsecret123456789012345678901234
 
 # CORS
 CORS_ORIGIN=http://localhost:3001
@@ -267,7 +267,7 @@ socket.on("channel-offline", ({ hostId }) => {
 
 ## Business Rules
 
-1. **Playlist Duration**: Must equal exactly 1 hour (3600 seconds)
+1. **Playlist Duration**: Must equal exactly 1 hour (3600 seconds) in production. In dev mode, minimum is 180 seconds (3 min).
 2. **Consecutive Live Items**: No two live items can be consecutive
 3. **Live Items**: Must have a `liveRoomName`
 4. **Video Items**: Must reference an active video
@@ -276,16 +276,51 @@ socket.on("channel-offline", ({ hostId }) => {
 
 ## Development with Docker
 
-Use the root `docker-compose.yaml` to run MongoDB and Redis:
+Use `docker-compose.yaml` to run MongoDB, Redis, and LiveKit:
 
 ```bash
-# From project root
+# Start all services (MongoDB, Redis, LiveKit)
 docker-compose up -d
 
-# Then start the backend
-cd backend
+# Start the backend
 npm run dev
 ```
+
+## Quick Testing with Webcam
+
+For rapid testing of video-to-live transitions:
+
+1. **Start services:**
+
+   ```bash
+   docker-compose up -d
+   npm run dev
+   ```
+
+2. **Create test data** using `requests.http` (VS Code REST Client):
+
+   - Register admin and host users
+   - Login as admin
+   - Create a short test video (60 sec)
+   - Create a quick test playlist (section 9.1) with 1-min items:
+     - Video: 60 sec
+     - Live: 60 sec
+     - Video: 60 sec
+
+3. **Wait for the live slot** (2nd minute of the playlist)
+
+4. **Get host token:**
+
+   - Login as host
+   - Call `POST /api/livekit/host-token`
+   - Copy the token from the response
+
+5. **Open the webcam test page:**
+   - Open `test/webcam-test.html` in your browser
+   - Paste the token
+   - Click "Connect & Go Live"
+
+You should see your webcam stream being published to LiveKit!
 
 ## License
 

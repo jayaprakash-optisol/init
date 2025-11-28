@@ -1,22 +1,35 @@
 services:
-  mongodb:
-    image: mongo:latest
-    container_name: mongodb_local
-    restart: always
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: local
-      MONGO_INITDB_ROOT_PASSWORD: admin123
-    ports:
-      - "27017:27017"
-    volumes:
-      - ./mongo-data:/data/db
+  # mongodb:
+  #   image: mongo:latest
+  #   container_name: mongodb_local
+  #   restart: always
+  #   environment:
+  #     MONGO_INITDB_ROOT_USERNAME: local
+  #     MONGO_INITDB_ROOT_PASSWORD: admin123
+  #   ports:
+  #     - "27017:27017"
+  #   volumes:
+  #     - ./mongo-data:/data/db
 
-  redis:
-    image: redis:7-alpine
-    container_name: redis_local
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: redis_local
+  #   restart: always
+  #   ports:
+  #     - "6379:6379"
+  #   volumes:
+  #     - ./redis-data:/data
+  #   command: redis-server --appendonly yes
+
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: livekit_local
     restart: always
     ports:
-      - "6379:6379"
-    volumes:
-      - ./redis-data:/data
-    command: redis-server --appendonly yes
+      - "7880:7880" # HTTP/WebSocket port
+      - "7881:7881" # RTC over TCP
+      - "7882:7882" # TURN/TLS
+      - "50100-50200:50100-50200/udp" # WebRTC UDP ports
+    environment:
+      - "LIVEKIT_KEYS=devkey: devsecret123456789012345678901234"
+    command: --dev --bind 0.0.0.0

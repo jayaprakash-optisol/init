@@ -361,6 +361,76 @@ Authorization: Bearer {{adminToken}}
 
 
 ### ============================================
+### 9.1 QUICK TEST PLAYLIST (DEV MODE ONLY - 3 min total)
+### ============================================
+### Use this for rapid testing of video->live->video transitions
+### Total: 60 + 60 + 60 = 180 seconds (3 minutes)
+### NOTE: Requires NODE_ENV=development (or not "production")
+
+### Create Short Test Video (60 seconds)
+# @name create_short_video
+POST {{baseUrl}}/videos
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "title": "Quick Test Video (1 min)",
+  "url": "http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+  "durationSec": 60
+}
+
+###
+
+@shortVideoId = {{create_short_video.response.body._id}}
+
+### Create Quick Test Playlist (3 minutes total)
+### IMPORTANT: Update hourStart to NOW or a few seconds in the future!
+# @name create_quick_playlist
+POST {{baseUrl}}/playlists
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "hostId": "{{hostId}}",
+  "hourStart": "2025-11-28T12:00:00.000Z",
+  "items": [
+    {
+      "order": 1,
+      "type": "video",
+      "durationSec": 60,
+      "videoId": "{{shortVideoId}}"
+    },
+    {
+      "order": 2,
+      "type": "live",
+      "durationSec": 60,
+      "liveRoomName": "quick-test-live"
+    },
+    {
+      "order": 3,
+      "type": "video",
+      "durationSec": 60,
+      "videoId": "{{shortVideoId}}"
+    }
+  ]
+}
+
+###
+
+@quickPlaylistId = {{create_quick_playlist.response.body.playlist._id}}
+
+### Get Quick Playlist Status
+GET {{baseUrl}}/playlists/{{quickPlaylistId}}
+
+###
+
+### Get Host Token During Live Slot (run this during the 2nd minute)
+POST {{baseUrl}}/livekit/host-token
+Content-Type: application/json
+Authorization: Bearer {{hostToken}}
+
+
+### ============================================
 ### 10. ERROR CASES (for testing validation)
 ### ============================================
 

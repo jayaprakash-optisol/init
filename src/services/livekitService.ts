@@ -99,11 +99,11 @@ export async function generateViewerToken(userId: string, hostId: string): Promi
   // Calculate remaining time
   const remainingTime = Math.max(0, Math.floor((currentItem.endsAt.getTime() - Date.now()) / 1000));
 
-  // Generate token with subscribe-only permissions
+  // Generate token with publish+subscribe permissions (so fans can appear on stream)
   const token = await generateLiveKitToken({
     identity: `viewer-${userId}`,
     roomName,
-    canPublish: false,
+    canPublish: true, // Allow fans to publish their video/audio
     canSubscribe: true,
     ttl: remainingTime + 60, // Add a buffer
   });

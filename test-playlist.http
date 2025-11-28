@@ -1,0 +1,251 @@
+### ============================================
+### Quick Test Playlist - Complete Flow
+### ============================================
+### This file contains everything needed to test the quick 3-minute playlist
+### Run requests in order from top to bottom
+###
+### BEFORE STARTING:
+### 1. Make sure your backend server is running (npm run dev)
+### 2. Make sure LiveKit is running (docker compose up livekit)
+### 3. Update the hourStart in section 5 to a time 10-30 seconds in the future
+###    You can use: https://www.epochconverter.com/ or calculate in your terminal:
+###    node -e "console.log(new Date(Date.now() + 30000).toISOString())"
+###
+### EXECUTION ORDER (CRITICAL):
+### Execute requests IN ORDER from top to bottom:
+### 1. Register users (section 1)
+### 2. Login users (section 2) 
+### 3. Variables will auto-set (section 3)
+### 4. Create video (section 4) - MUST execute before section 5!
+### 5. Create playlist (section 5) - uses video from section 4
+### 6. Check status (section 6)
+### 7. Get tokens (sections 7-8)
+###
+### If you get "invalid video ID" error, you skipped section 4!
+### ============================================
+
+@baseUrl = http://localhost:3000/api
+
+### ============================================
+### 1. REGISTER USERS
+### ============================================
+
+### Register Admin
+# @name register_admin
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "test-admin@example.com",
+  "password": "admin123",
+  "role": "admin"
+}
+
+###
+
+### Register Host
+# @name register_host
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "test-host@example.com",
+  "password": "host123",
+  "role": "host",
+  "channelSlug": "test-channel"
+}
+
+###
+
+### ============================================
+### 2. LOGIN USERS
+### ============================================
+
+### Login as Admin
+# @name login_admin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "test-admin@example.com",
+  "password": "admin123"
+}
+
+###
+
+### Login as Host
+# @name login_host
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "test-host@example.com",
+  "password": "host123"
+}
+
+###
+
+### ============================================
+### 3. SET VARIABLES
+### ============================================
+### IMPORTANT: Execute sections 1 and 2 FIRST before using these variables!
+### Variables are set from the responses above.
+
+@adminToken = {{login_admin.response.body.token}}
+@hostToken = {{login_host.response.body.token}}
+@hostId = {{login_host.response.body.user.id}}
+
+### Alternative: Get Host ID explicitly (if variable above doesn't work)
+### Uncomment and run this if @hostId is not resolving:
+# @name get_host_info
+# GET {{baseUrl}}/auth/me
+# Authorization: Bearer {{hostToken}}
+# 
+# ###
+# 
+# @hostId = {{get_host_info.response.body.id}}
+
+### ============================================
+### 4. CREATE TEST VIDEO (60 seconds)
+### ============================================
+
+### Create Short Test Video
+# @name create_short_video
+POST {{baseUrl}}/videos
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "title": "Quick Test Video (1 min)",
+  "url": "http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+  "durationSec": 60
+}
+
+###
+
+@shortVideoId = {{create_short_video.response.body._id}}
+
+### List All Videos (use this if variable doesn't work - copy the _id from response)
+GET {{baseUrl}}/videos
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Verify Video was Created (optional - to check video ID)
+GET {{baseUrl}}/videos/{{shortVideoId}}
+Authorization: Bearer {{adminToken}}
+
+###
+
+### MANUAL FALLBACK: If @shortVideoId variable doesn't work:
+### 1. Run "List All Videos" above
+### 2. Copy the _id from the response
+### 3. Replace {{shortVideoId}} in section 5 with the actual ID (e.g., "507f1f77bcf86cd799439011")
+###
+
+### ============================================
+### 5. CREATE QUICK TEST PLAYLIST (3 minutes)
+### ============================================
+### ⚠️ CRITICAL: Execute section 4 (Create Video) FIRST!
+### If you get "invalid or inactive video ID" error:
+### 1. Go back to section 4 and execute "Create Short Test Video"
+### 2. Copy the _id from the response (e.g., "507f1f77bcf86cd799439011")
+### 3. Replace "{{shortVideoId}}" below with the actual ID in quotes
+###    Example: "videoId": "507f1f77bcf86cd799439011"
+###
+### Total: 60s video + 60s live + 60s video = 180 seconds
+### IMPORTANT: Update hourStart to a time 10-30 seconds in the future!
+### Example: If it's 2:00:00 PM, set to 2:00:30 PM
+
+### Create Quick Test Playlist
+### DEBUG: If you see "Invalid video ID format: {{shortVideoId}}", 
+###        the variable didn't resolve. Execute section 4 first, then manually replace below.
+# @name create_quick_playlist
+POST {{baseUrl}}/playlists
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "hostId": "{{hostId}}",
+  "hourStart": "2025-11-28T11:45:00.000Z",
+  "items": [
+    {
+      "order": 1,
+      "type": "video",
+      "durationSec": 60,
+      "videoId": "{{shortVideoId}}"
+    },
+    {
+      "order": 2,
+      "type": "live",
+      "durationSec": 180,
+      "liveRoomName": "quick-test-live"
+    },
+    {
+      "order": 3,
+      "type": "video",
+      "durationSec": 60,
+      "videoId": "{{shortVideoId}}"
+    }
+  ]
+}
+
+###
+
+@quickPlaylistId = {{create_quick_playlist.response.body.playlist._id}}
+
+### ============================================
+### 6. CHECK PLAYLIST STATUS
+### ============================================
+
+### Get Playlist Details
+GET {{baseUrl}}/playlists/{{quickPlaylistId}}
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get Current Playlist for Host
+GET {{baseUrl}}/hosts/{{hostId}}/playlist/now
+Authorization: Bearer {{hostToken}}
+
+###
+
+### ============================================
+### 7. GET HOST TOKEN (During Live Slot)
+### ============================================
+### Run this request during the 2nd minute (live slot) of the playlist
+### The playlist starts at hourStart, so:
+### - Minute 1 (0-60s): Video playing
+### - Minute 2 (60-120s): LIVE slot - run this request here!
+### - Minute 3 (120-180s): Video playing
+
+### Get Host Token for Live Streaming
+POST {{baseUrl}}/livekit/host-token
+Content-Type: application/json
+Authorization: Bearer {{hostToken}}
+
+###
+
+### ============================================
+### 8. GET FAN TOKEN (For testing fans joining the stream)
+### ============================================
+### Fans can join during live slot and their camera will appear on the host's screen
+### Use this token in test/fan-test.html to join as a fan
+
+### Get Fan Token (works during live slot)
+# @name get_fan_token
+POST {{baseUrl}}/livekit/token
+Content-Type: application/json
+Authorization: Bearer {{adminToken}}
+
+{
+  "hostId": "{{hostId}}"
+}
+
+###
+
+### Copy this token to test/fan-test.html to join as a fan!
+### Response will contain: { token, roomName, wsUrl }
+
+###
+
