@@ -1,6 +1,12 @@
 import express, { Router, Request, Response } from "express";
 import { generateHostToken, generateViewerToken } from "../services/livekitService";
-import { getChannelState } from "../services/channelStateService";
+import {
+  getChannelState,
+  markHostJoined,
+  extendLiveSession,
+  HOST_GRACE_PERIOD_SEC,
+} from "../services/channelStateService";
+import { handleHostEndedLiveEarly } from "../services/autoSkipService";
 import { triggerEarlyTransition } from "../queues";
 import { createWebhookReceiver } from "../config/livekit";
 import { authenticate, requireRole } from "./middleware/auth";
@@ -53,9 +59,111 @@ router.post("/host-token", authenticate, requireRole("host"), async (req: Reques
   try {
     const user = req.user!;
     const result = await generateHostToken(user._id.toString());
+
+    // Mark host as joined when they request a token
+    await markHostJoined(user._id.toString());
+
     res.json(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to generate host token";
+    res.status(400).json({ error: message });
+  }
+});
+
+/**
+ * POST /api/livekit/extend
+ * Extend the current live session (Host only)
+ * Body: { extensionSec: number } - Number of seconds to extend
+ */
+router.post("/extend", authenticate, requireRole("host"), async (req: Request, res: Response) => {
+  try {
+    const user = req.user!;
+    const { extensionSec } = req.body;
+
+    if (!extensionSec || typeof extensionSec !== "number" || extensionSec <= 0) {
+      res.status(400).json({ error: "extensionSec must be a positive number" });
+      return;
+    }
+
+    // Maximum single extension is 15 minutes
+    if (extensionSec > 900) {
+      res.status(400).json({ error: "Maximum extension is 15 minutes (900 seconds)" });
+      return;
+    }
+
+    const result = await extendLiveSession(user._id.toString(), extensionSec);
+
+    if (!result) {
+      res.status(400).json({ error: "Cannot extend: not currently in a live session or host not joined" });
+      return;
+    }
+
+    res.json({
+      success: true,
+      newEndsAt: result.channelState.endsAt,
+      totalExtension: result.channelState.extensionSec,
+      maxExtensionRemaining: result.channelState.maxExtensionSec - result.channelState.extensionSec,
+      compressedVideos: result.compressedItems.length,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to extend live session";
+    res.status(400).json({ error: message });
+  }
+});
+
+/**
+ * POST /api/livekit/end-live
+ * End the current live session early (Host only)
+ */
+router.post("/end-live", authenticate, requireRole("host"), async (req: Request, res: Response) => {
+  try {
+    const user = req.user!;
+
+    const channelState = await getChannelState(user._id.toString());
+
+    if (!channelState || channelState.currentItemType !== "live") {
+      res.status(400).json({ error: "Not currently in a live session" });
+      return;
+    }
+
+    // Handle early end - will fill with video or transition to next item
+    await handleHostEndedLiveEarly(user._id.toString());
+
+    res.json({ success: true, message: "Live session ended" });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to end live session";
+    res.status(400).json({ error: message });
+  }
+});
+
+/**
+ * GET /api/livekit/status
+ * Get current live status (Host only)
+ */
+router.get("/status", authenticate, requireRole("host"), async (req: Request, res: Response) => {
+  try {
+    const user = req.user!;
+    const channelState = await getChannelState(user._id.toString());
+
+    if (!channelState) {
+      res.json({ isLive: false, message: "No active session" });
+      return;
+    }
+
+    res.json({
+      isLive: channelState.currentItemType === "live",
+      isHostJoined: channelState.isHostLive,
+      currentItemType: channelState.currentItemType,
+      startedAt: channelState.startedAt,
+      endsAt: channelState.endsAt,
+      originalEndsAt: channelState.originalEndsAt,
+      extensionSec: channelState.extensionSec,
+      maxExtensionSec: channelState.maxExtensionSec,
+      gracePeriodEndsAt: channelState.gracePeriodEndsAt,
+      gracePeriodSec: HOST_GRACE_PERIOD_SEC,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to get status";
     res.status(400).json({ error: message });
   }
 });
@@ -106,6 +214,12 @@ router.post("/webhook", express.raw({ type: "application/json" }), async (req: R
 
       case "participant_joined":
         console.log(`👤 Participant joined: ${event.participant?.identity} in ${event.room?.name}`);
+        // Mark host as joined when they connect via webhook
+        if (event.participant?.identity?.startsWith("host-")) {
+          const hostId = event.participant.identity.replace("host-", "");
+          await markHostJoined(hostId);
+          console.log(`🎙️ Host ${hostId} marked as live via webhook`);
+        }
         break;
 
       case "participant_left":
@@ -148,7 +262,7 @@ async function handleRoomFinished(roomName?: string): Promise<void> {
 }
 
 /**
- * Handle host leaving early - trigger transition to next item
+ * Handle host leaving early - transition to next item or fill with video
  */
 async function handleHostLeft(roomName?: string, hostIdentity?: string): Promise<void> {
   if (!roomName || !hostIdentity) return;
@@ -164,16 +278,16 @@ async function handleHostLeft(roomName?: string, hostIdentity?: string): Promise
     return;
   }
 
-  // Only trigger transition if we're in a live slot
-  if (channelState.currentItemType !== "live") {
-    console.log(`Host ${hostId} not in a live slot, skipping transition`);
+  // Only handle if we're in a live slot and host was actually live
+  if (channelState.currentItemType !== "live" || !channelState.isHostLive) {
+    console.log(`Host ${hostId} not in an active live slot, skipping`);
     return;
   }
 
-  console.log(`🔄 Host ${hostId} left early, triggering transition...`);
+  console.log(`🔄 Host ${hostId} left early, handling transition...`);
 
-  // Trigger early transition
-  await triggerEarlyTransition(channelState.playlistId.toString(), hostId, channelState.currentItemId.toString());
+  // Handle early end - will fill remaining time with video or transition
+  await handleHostEndedLiveEarly(hostId);
 }
 
 export default router;

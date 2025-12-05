@@ -114,8 +114,39 @@ export async function createPlaylist(input: CreatePlaylistInput): Promise<IPlayl
   // Validate items
   await validatePlaylistItems(input.items);
 
+  // Sort items by order
+  const sortedItems = [...input.items].sort((a, b) => a.order - b.order);
+
+  // Fetch actual video durations and build playlist items
+  const playlistItems = await Promise.all(
+    sortedItems.map(async (item) => {
+      let actualDuration = item.durationSec;
+
+      // For video items, use the actual video duration from database
+      if (item.type === "video" && item.videoId) {
+        const video = await Video.findById(item.videoId);
+        if (video) {
+          actualDuration = video.durationSec;
+          if (item.durationSec !== video.durationSec) {
+            console.log(
+              `📹 Video "${video.title}": Using actual duration ${video.durationSec}s (input was ${item.durationSec}s)`
+            );
+          }
+        }
+      }
+
+      return {
+        order: item.order,
+        type: item.type,
+        durationSec: actualDuration,
+        videoId: item.videoId ? new Types.ObjectId(item.videoId) : undefined,
+        liveRoomName: item.liveRoomName,
+      };
+    })
+  );
+
   // Calculate playlist end based on actual total duration
-  const totalDuration = input.items.reduce((sum, item) => sum + item.durationSec, 0);
+  const totalDuration = playlistItems.reduce((sum, item) => sum + item.durationSec, 0);
   const hourStart = new Date(input.hourStart);
   const hourEnd = new Date(hourStart.getTime() + totalDuration * 1000);
 
@@ -130,21 +161,12 @@ export async function createPlaylist(input: CreatePlaylistInput): Promise<IPlayl
     throw new Error("Playlist overlaps with an existing scheduled/running playlist");
   }
 
-  // Sort items by order
-  const sortedItems = [...input.items].sort((a, b) => a.order - b.order);
-
   // Create playlist
   const playlist = new Playlist({
     hostId: new Types.ObjectId(input.hostId),
     hourStart,
     hourEnd,
-    items: sortedItems.map((item) => ({
-      order: item.order,
-      type: item.type,
-      durationSec: item.durationSec,
-      videoId: item.videoId ? new Types.ObjectId(item.videoId) : undefined,
-      liveRoomName: item.liveRoomName,
-    })),
+    items: playlistItems,
     status: "scheduled",
   });
 
@@ -152,6 +174,12 @@ export async function createPlaylist(input: CreatePlaylistInput): Promise<IPlayl
 
   // Schedule BullMQ jobs for the playlist
   await schedulePlaylistJobs(playlist);
+
+  console.log(
+    `📅 Created playlist with total duration: ${totalDuration}s (${Math.floor(totalDuration / 60)}m ${
+      totalDuration % 60
+    }s)`
+  );
 
   return playlist;
 }

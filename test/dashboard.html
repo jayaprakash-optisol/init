@@ -1,0 +1,1781 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Live Streaming - Test Dashboard</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="https://unpkg.com/livekit-client@2.5.9/dist/livekit-client.umd.js"></script>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      :root {
+        --bg-primary: #0a0a0f;
+        --bg-secondary: #12121a;
+        --bg-card: rgba(255, 255, 255, 0.03);
+        --border: rgba(255, 255, 255, 0.08);
+        --text-primary: #ffffff;
+        --text-secondary: #888;
+        --accent: #e94560;
+        --accent-secondary: #ff6b6b;
+        --success: #2ecc71;
+        --warning: #f1c40f;
+        --error: #e74c3c;
+        --blue: #3498db;
+      }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg-primary);
+        color: var(--text-primary);
+        min-height: 100vh;
+      }
+
+      /* Header */
+      .header {
+        background: var(--bg-secondary);
+        border-bottom: 1px solid var(--border);
+        padding: 12px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        position: sticky;
+        top: 0;
+        z-index: 100;
+      }
+      .logo {
+        font-size: 1.4rem;
+        font-weight: 700;
+        background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+      }
+      .header-controls {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .connection-status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.85rem;
+        color: var(--text-secondary);
+      }
+      .status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--error);
+      }
+      .status-dot.connected {
+        background: var(--success);
+        box-shadow: 0 0 8px var(--success);
+      }
+
+      /* Tabs */
+      .tabs {
+        display: flex;
+        background: var(--bg-secondary);
+        border-bottom: 1px solid var(--border);
+        overflow-x: auto;
+      }
+      .tab {
+        padding: 14px 24px;
+        cursor: pointer;
+        border: none;
+        background: none;
+        color: var(--text-secondary);
+        font-size: 0.9rem;
+        font-weight: 500;
+        border-bottom: 2px solid transparent;
+        transition: all 0.2s;
+        white-space: nowrap;
+      }
+      .tab:hover {
+        color: var(--text-primary);
+        background: rgba(255, 255, 255, 0.02);
+      }
+      .tab.active {
+        color: var(--accent);
+        border-bottom-color: var(--accent);
+      }
+
+      /* Main Content */
+      .main {
+        display: flex;
+        min-height: calc(100vh - 110px);
+      }
+      .content {
+        flex: 1;
+        padding: 20px;
+        overflow-y: auto;
+      }
+      .sidebar {
+        width: 320px;
+        background: var(--bg-secondary);
+        border-left: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+      }
+      @media (max-width: 1000px) {
+        .main {
+          flex-direction: column;
+        }
+        .sidebar {
+          width: 100%;
+          border-left: none;
+          border-top: 1px solid var(--border);
+          max-height: 400px;
+        }
+      }
+
+      /* Tab Panels */
+      .tab-panel {
+        display: none;
+      }
+      .tab-panel.active {
+        display: block;
+      }
+
+      /* Cards */
+      .card {
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px;
+        margin-bottom: 16px;
+      }
+      .card-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 16px;
+      }
+      .card-title {
+        font-size: 1rem;
+        font-weight: 600;
+        color: var(--text-primary);
+      }
+
+      /* Forms */
+      .form-row {
+        display: flex;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .form-group {
+        flex: 1;
+        margin-bottom: 12px;
+      }
+      .form-group label {
+        display: block;
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+        margin-bottom: 6px;
+      }
+      input,
+      textarea,
+      select {
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.3);
+        color: var(--text-primary);
+        font-size: 0.9rem;
+      }
+      input:focus,
+      textarea:focus,
+      select:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+      textarea {
+        resize: vertical;
+        min-height: 60px;
+        font-family: "Monaco", "Menlo", monospace;
+        font-size: 0.8rem;
+      }
+
+      /* Buttons */
+      .btn {
+        padding: 10px 20px;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 0.9rem;
+        font-weight: 600;
+        transition: all 0.2s;
+      }
+      .btn:hover:not(:disabled) {
+        transform: translateY(-1px);
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .btn-primary {
+        background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+        color: white;
+      }
+      .btn-secondary {
+        background: rgba(255, 255, 255, 0.1);
+        color: var(--text-primary);
+        border: 1px solid var(--border);
+      }
+      .btn-success {
+        background: var(--success);
+        color: white;
+      }
+      .btn-danger {
+        background: var(--error);
+        color: white;
+      }
+      .btn-sm {
+        padding: 6px 12px;
+        font-size: 0.8rem;
+      }
+      .btn-group {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      /* Video Container */
+      .video-section {
+        background: #000;
+        border-radius: 12px;
+        overflow: hidden;
+        margin-bottom: 16px;
+      }
+      .video-container {
+        position: relative;
+        width: 100%;
+        padding-top: 56.25%;
+        background: #000;
+      }
+      .video-container video {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .video-placeholder {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: #444;
+        gap: 12px;
+      }
+      .video-placeholder svg {
+        width: 64px;
+        height: 64px;
+        opacity: 0.5;
+      }
+      .video-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        padding: 12px;
+        background: linear-gradient(180deg, rgba(0, 0, 0, 0.7) 0%, transparent 100%);
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        z-index: 10;
+      }
+      .live-badge {
+        background: var(--error);
+        color: white;
+        padding: 4px 10px;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        animation: pulse 2s infinite;
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.5);
+        }
+        50% {
+          box-shadow: 0 0 0 6px rgba(231, 76, 60, 0);
+        }
+      }
+      .video-badge {
+        background: var(--blue);
+        color: white;
+        padding: 4px 10px;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        font-weight: 700;
+      }
+      .video-info {
+        padding: 12px;
+        background: rgba(255, 255, 255, 0.03);
+      }
+      .video-title {
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      .video-meta {
+        font-size: 0.85rem;
+        color: var(--text-secondary);
+      }
+      .progress-bar {
+        height: 4px;
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 2px;
+        margin-top: 12px;
+        overflow: hidden;
+      }
+      .progress-fill {
+        height: 100%;
+        background: linear-gradient(90deg, var(--accent), var(--accent-secondary));
+        transition: width 1s linear;
+      }
+
+      /* Live Grid */
+      .live-grid {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        display: none;
+        gap: 4px;
+        padding: 4px;
+        background: #000;
+      }
+      .live-grid.active {
+        display: grid;
+      }
+      .live-grid.layout-1 {
+        grid-template-columns: 1fr;
+      }
+      .live-grid.layout-2 {
+        grid-template-columns: 1fr 1fr;
+      }
+      .live-grid.layout-3,
+      .live-grid.layout-4 {
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: 1fr 1fr;
+      }
+      .live-grid.layout-5 {
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: 1fr 1fr;
+      }
+      .participant-video {
+        position: relative;
+        background: #111;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .participant-video video {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .participant-label {
+        position: absolute;
+        bottom: 8px;
+        left: 8px;
+        background: rgba(0, 0, 0, 0.7);
+        color: white;
+        padding: 4px 8px;
+        border-radius: 4px;
+        font-size: 0.75rem;
+      }
+      .participant-label.host {
+        background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+      }
+
+      /* Chat */
+      .chat-container {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .chat-header {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--border);
+        font-weight: 600;
+      }
+      .chat-messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 12px;
+      }
+      .chat-message {
+        margin-bottom: 12px;
+      }
+      .chat-message-header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 2px;
+      }
+      .chat-sender {
+        font-weight: 600;
+        font-size: 0.85rem;
+      }
+      .chat-sender.host {
+        color: var(--accent);
+      }
+      .chat-sender.fan {
+        color: var(--blue);
+      }
+      .chat-sender.admin {
+        color: #9b59b6;
+      }
+      .chat-time {
+        font-size: 0.7rem;
+        color: var(--text-secondary);
+      }
+      .chat-content {
+        font-size: 0.9rem;
+        color: #ddd;
+        line-height: 1.4;
+      }
+      .chat-message.system {
+        text-align: center;
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+        font-style: italic;
+      }
+      .chat-input-area {
+        padding: 12px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        gap: 8px;
+      }
+      .chat-input-area input {
+        flex: 1;
+      }
+
+      /* Logs */
+      .logs {
+        background: rgba(0, 0, 0, 0.4);
+        border-radius: 8px;
+        padding: 12px;
+        font-family: "Monaco", "Menlo", monospace;
+        font-size: 0.7rem;
+        max-height: 200px;
+        overflow-y: auto;
+        line-height: 1.5;
+      }
+      .log-entry {
+        color: var(--text-secondary);
+      }
+      .log-entry.info {
+        color: var(--blue);
+      }
+      .log-entry.success {
+        color: var(--success);
+      }
+      .log-entry.error {
+        color: var(--error);
+      }
+      .log-entry.warn {
+        color: var(--warning);
+      }
+
+      /* Lists */
+      .list-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px;
+        background: rgba(0, 0, 0, 0.2);
+        border-radius: 8px;
+        margin-bottom: 8px;
+      }
+      .list-item-avatar {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--blue), var(--success));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 0.9rem;
+      }
+      .list-item-avatar.host {
+        background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+      }
+      .list-item-info {
+        flex: 1;
+      }
+      .list-item-name {
+        font-weight: 500;
+        font-size: 0.9rem;
+      }
+      .list-item-meta {
+        font-size: 0.75rem;
+        color: var(--text-secondary);
+      }
+
+      /* Stats Grid */
+      .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .stat-card {
+        background: rgba(0, 0, 0, 0.2);
+        border-radius: 8px;
+        padding: 16px;
+        text-align: center;
+      }
+      .stat-value {
+        font-size: 1.5rem;
+        font-weight: 700;
+        color: var(--accent);
+      }
+      .stat-label {
+        font-size: 0.75rem;
+        color: var(--text-secondary);
+        margin-top: 4px;
+      }
+
+      /* Notifications */
+      .notification {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        background: var(--bg-secondary);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px 20px;
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        z-index: 1000;
+        animation: slideIn 0.3s ease;
+        max-width: 350px;
+      }
+      .notification.success {
+        border-left: 4px solid var(--success);
+      }
+      .notification.error {
+        border-left: 4px solid var(--error);
+      }
+      .notification.info {
+        border-left: 4px solid var(--blue);
+      }
+      @keyframes slideIn {
+        from {
+          transform: translateX(100%);
+          opacity: 0;
+        }
+        to {
+          transform: translateX(0);
+          opacity: 1;
+        }
+      }
+
+      /* Role Badge */
+      .role-badge {
+        font-size: 0.65rem;
+        padding: 2px 6px;
+        border-radius: 4px;
+        text-transform: uppercase;
+        font-weight: 700;
+      }
+      .role-badge.host {
+        background: rgba(233, 69, 96, 0.2);
+        color: var(--accent);
+      }
+      .role-badge.fan {
+        background: rgba(52, 152, 219, 0.2);
+        color: var(--blue);
+      }
+      .role-badge.admin {
+        background: rgba(155, 89, 182, 0.2);
+        color: #9b59b6;
+      }
+
+      /* Hidden */
+      .hidden {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Header -->
+    <header class="header">
+      <div class="logo">LiveStream Test Dashboard</div>
+      <div class="header-controls">
+        <div class="connection-status">
+          <span class="status-dot" id="socketStatus"></span>
+          <span id="socketStatusText">Disconnected</span>
+        </div>
+        <span id="userInfo" class="hidden"></span>
+      </div>
+    </header>
+
+    <!-- Tabs -->
+    <nav class="tabs">
+      <button class="tab active" data-tab="auth">🔐 Auth</button>
+      <button class="tab" data-tab="viewer">📺 Viewer</button>
+      <button class="tab" data-tab="host">🎙️ Host</button>
+      <button class="tab" data-tab="requests">🙋 Join Requests</button>
+      <button class="tab" data-tab="follow">👥 Follow</button>
+      <button class="tab" data-tab="logs">📋 Logs</button>
+    </nav>
+
+    <div class="main">
+      <div class="content">
+        <!-- Auth Tab -->
+        <div id="auth-panel" class="tab-panel active">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">🔐 Authentication</span>
+            </div>
+            <div class="form-group">
+              <label>Server URL</label>
+              <input type="text" id="serverUrl" value="http://localhost:3000" />
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Email</label>
+                <input type="email" id="authEmail" placeholder="user@example.com" />
+              </div>
+              <div class="form-group">
+                <label>Password</label>
+                <input type="password" id="authPassword" placeholder="password" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Role (for register)</label>
+                <select id="authRole">
+                  <option value="fan">Fan</option>
+                  <option value="host">Host</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Display Name</label>
+                <input type="text" id="authDisplayName" placeholder="John Doe" />
+              </div>
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-primary" onclick="login()">Login</button>
+              <button class="btn btn-secondary" onclick="register()">Register</button>
+              <button class="btn btn-danger" onclick="logout()">Logout</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">🎫 Current Session</span>
+            </div>
+            <div id="sessionInfo">
+              <p style="color: var(--text-secondary)">Not logged in</p>
+            </div>
+            <div class="form-group" style="margin-top: 12px">
+              <label>JWT Token (for manual use)</label>
+              <textarea id="tokenDisplay" readonly placeholder="Token will appear here after login..."></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Viewer Tab -->
+        <div id="viewer-panel" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">📺 Watch Stream</span>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Host ID</label>
+                <input type="text" id="viewerHostId" placeholder="Enter host's user ID..." />
+              </div>
+              <div class="form-group" style="flex: 0 0 auto; display: flex; align-items: flex-end">
+                <div class="btn-group">
+                  <button class="btn btn-primary" onclick="startWatching()">Watch</button>
+                  <button class="btn btn-danger" onclick="stopWatching()">Stop</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="video-section">
+            <div class="video-container">
+              <div id="viewerPlaceholder" class="video-placeholder">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path
+                    d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z"
+                  />
+                </svg>
+                <p>Enter Host ID and click Watch</p>
+              </div>
+              <video id="viewerVideo" style="display: none" controls></video>
+              <div id="viewerLiveGrid" class="live-grid"></div>
+              <div class="video-overlay">
+                <div>
+                  <span id="viewerLiveBadge" class="live-badge hidden">LIVE</span>
+                  <span id="viewerVideoBadge" class="video-badge hidden">VIDEO</span>
+                </div>
+                <span id="viewerCount" style="color: white; font-size: 0.85rem">👁 0</span>
+              </div>
+            </div>
+            <div class="video-info">
+              <div id="viewerTitle" class="video-title">Not connected</div>
+              <div id="viewerMeta" class="video-meta">-</div>
+              <div class="progress-bar">
+                <div id="viewerProgress" class="progress-fill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">🙋 Request to Join Live</span>
+            </div>
+            <p style="color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 12px">
+              When the host is live, you can request to join their stream.
+            </p>
+            <button class="btn btn-primary" onclick="requestToJoin()" id="requestJoinBtn" disabled>
+              Request to Join
+            </button>
+            <div
+              id="joinRequestStatus"
+              style="margin-top: 12px; font-size: 0.85rem; color: var(--text-secondary)"
+            ></div>
+          </div>
+        </div>
+
+        <!-- Host Tab -->
+        <div id="host-panel" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">🎙️ Go Live</span>
+            </div>
+            <div class="form-group">
+              <label>LiveKit WebSocket URL</label>
+              <input type="text" id="hostWsUrl" value="wss://test-r8vhxd79.livekit.cloud" />
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-primary" onclick="hostGoLive()" id="goLiveBtn">Get Token & Go Live</button>
+              <button class="btn btn-danger" onclick="hostEndLive()" id="endLiveBtn" disabled>End Live</button>
+            </div>
+          </div>
+
+          <div class="video-section">
+            <div class="video-container">
+              <div id="hostPlaceholder" class="video-placeholder">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path
+                    d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z"
+                  />
+                </svg>
+                <p>Click "Go Live" to start broadcasting</p>
+              </div>
+              <video id="hostLocalVideo" style="display: none" autoplay muted playsinline></video>
+              <div id="hostLiveGrid" class="live-grid"></div>
+              <div class="video-overlay">
+                <span id="hostLiveBadge" class="live-badge hidden">LIVE</span>
+                <span id="hostParticipants" style="color: white; font-size: 0.85rem">👥 0</span>
+              </div>
+            </div>
+            <div class="video-info">
+              <div class="video-title">Your Broadcast</div>
+              <div id="hostStatus" class="video-meta">Not broadcasting</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">⏱️ Live Controls</span>
+            </div>
+            <div class="stats-grid">
+              <div class="stat-card">
+                <div id="extensionStat" class="stat-value">0s</div>
+                <div class="stat-label">Extended</div>
+              </div>
+              <div class="stat-card">
+                <div id="maxExtensionStat" class="stat-value">0s</div>
+                <div class="stat-label">Max Extension</div>
+              </div>
+              <div class="stat-card">
+                <div id="fansStat" class="stat-value">0/4</div>
+                <div class="stat-label">Fans Joined</div>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Extend by (seconds)</label>
+                <input type="number" id="extendSeconds" value="60" min="1" max="900" />
+              </div>
+              <div class="form-group" style="flex: 0 0 auto; display: flex; align-items: flex-end">
+                <button class="btn btn-secondary" onclick="extendLive()" id="extendBtn" disabled>Extend</button>
+              </div>
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-secondary" onclick="toggleVideo()" id="toggleVideoBtn" disabled>
+                📷 Disable Camera
+              </button>
+              <button class="btn btn-secondary" onclick="toggleAudio()" id="toggleAudioBtn" disabled>
+                🎤 Mute Mic
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Join Requests Tab -->
+        <div id="requests-panel" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">🙋 Pending Join Requests</span>
+              <button class="btn btn-sm btn-secondary" onclick="refreshRequests()">Refresh</button>
+            </div>
+            <div id="pendingRequests">
+              <p style="color: var(--text-secondary); font-size: 0.9rem">No pending requests</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">📊 Session Stats</span>
+            </div>
+            <div class="stats-grid">
+              <div class="stat-card">
+                <div id="approvedCount" class="stat-value">0</div>
+                <div class="stat-label">Approved</div>
+              </div>
+              <div class="stat-card">
+                <div id="slotsAvailable" class="stat-value">4</div>
+                <div class="stat-label">Slots Left</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Follow Tab -->
+        <div id="follow-panel" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">👥 Follow/Unfollow Host</span>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Host ID</label>
+                <input type="text" id="followHostId" placeholder="Enter host's user ID..." />
+              </div>
+              <div class="form-group" style="flex: 0 0 auto; display: flex; align-items: flex-end">
+                <div class="btn-group">
+                  <button class="btn btn-success" onclick="followHost()">Follow</button>
+                  <button class="btn btn-danger" onclick="unfollowHost()">Unfollow</button>
+                  <button class="btn btn-secondary" onclick="checkFollowStatus()">Check</button>
+                </div>
+              </div>
+            </div>
+            <div id="followStatus" style="margin-top: 8px; font-size: 0.85rem; color: var(--text-secondary)"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">📋 Hosts You Follow</span>
+              <button class="btn btn-sm btn-secondary" onclick="loadFollowing()">Refresh</button>
+            </div>
+            <div id="followingList">
+              <p style="color: var(--text-secondary); font-size: 0.9rem">Click refresh to load</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Logs Tab -->
+        <div id="logs-panel" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">📋 Activity Logs</span>
+              <button class="btn btn-sm btn-secondary" onclick="clearLogs()">Clear</button>
+            </div>
+            <div id="activityLogs" class="logs">
+              <div class="log-entry">Dashboard ready...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sidebar: Chat -->
+      <div class="sidebar">
+        <div class="chat-container">
+          <div class="chat-header">💬 Live Chat</div>
+          <div id="chatMessages" class="chat-messages">
+            <div class="chat-message system">Connect to a channel to start chatting</div>
+          </div>
+          <div class="chat-input-area">
+            <input type="text" id="chatInput" placeholder="Type a message..." disabled />
+            <button class="btn btn-primary btn-sm" onclick="sendChat()" id="sendChatBtn" disabled>Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // ============================================
+      // State
+      // ============================================
+      let socket = null;
+      let currentUser = null;
+      let authToken = null;
+      let currentHostId = null;
+      let viewerLivekitRoom = null;
+      let hostLivekitRoom = null;
+      let hostVideoTrack = null;
+      let hostAudioTrack = null;
+      const participants = new Map();
+
+      const { Room, RoomEvent, createLocalTracks } = LivekitClient;
+
+      // ============================================
+      // Utilities
+      // ============================================
+      function log(message, type = "info") {
+        const time = new Date().toLocaleTimeString();
+        const logsEl = document.getElementById("activityLogs");
+        const entry = document.createElement("div");
+        entry.className = `log-entry ${type}`;
+        entry.textContent = `[${time}] ${message}`;
+        logsEl.appendChild(entry);
+        logsEl.scrollTop = logsEl.scrollHeight;
+        console.log(`[${type}] ${message}`);
+      }
+
+      function showNotification(message, type = "info") {
+        const notif = document.createElement("div");
+        notif.className = `notification ${type}`;
+        notif.textContent = message;
+        document.body.appendChild(notif);
+        setTimeout(() => notif.remove(), 4000);
+      }
+
+      function api(endpoint, options = {}) {
+        const baseUrl = document.getElementById("serverUrl").value;
+        return fetch(`${baseUrl}/api${endpoint}`, {
+          ...options,
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+            ...options.headers,
+          },
+        }).then(async (res) => {
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Request failed");
+          return data;
+        });
+      }
+
+      // ============================================
+      // Tabs
+      // ============================================
+      document.querySelectorAll(".tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+          document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+          tab.classList.add("active");
+          document.getElementById(`${tab.dataset.tab}-panel`).classList.add("active");
+        });
+      });
+
+      // ============================================
+      // Auth
+      // ============================================
+      async function login() {
+        try {
+          const email = document.getElementById("authEmail").value;
+          const password = document.getElementById("authPassword").value;
+          const data = await api("/auth/login", {
+            method: "POST",
+            body: JSON.stringify({ email, password }),
+          });
+          authToken = data.token;
+          currentUser = data.user;
+          updateSessionUI();
+          connectSocket();
+          log("Logged in as " + currentUser.email, "success");
+          showNotification("Logged in successfully!", "success");
+        } catch (error) {
+          log("Login failed: " + error.message, "error");
+          showNotification(error.message, "error");
+        }
+      }
+
+      async function register() {
+        try {
+          const email = document.getElementById("authEmail").value;
+          const password = document.getElementById("authPassword").value;
+          const role = document.getElementById("authRole").value;
+          const displayName = document.getElementById("authDisplayName").value;
+          const data = await api("/auth/register", {
+            method: "POST",
+            body: JSON.stringify({ email, password, role, displayName }),
+          });
+          authToken = data.token;
+          currentUser = data.user;
+          updateSessionUI();
+          connectSocket();
+          log("Registered as " + currentUser.email, "success");
+          showNotification("Registration successful!", "success");
+        } catch (error) {
+          log("Registration failed: " + error.message, "error");
+          showNotification(error.message, "error");
+        }
+      }
+
+      function logout() {
+        authToken = null;
+        currentUser = null;
+        if (socket) {
+          socket.disconnect();
+          socket = null;
+        }
+        updateSessionUI();
+        log("Logged out", "info");
+      }
+
+      function updateSessionUI() {
+        const sessionInfo = document.getElementById("sessionInfo");
+        const tokenDisplay = document.getElementById("tokenDisplay");
+        const userInfo = document.getElementById("userInfo");
+
+        if (currentUser) {
+          sessionInfo.innerHTML = `
+            <div class="list-item">
+              <div class="list-item-avatar ${currentUser.role}">${currentUser.email[0].toUpperCase()}</div>
+              <div class="list-item-info">
+                <div class="list-item-name">${currentUser.displayName || currentUser.email}</div>
+                <div class="list-item-meta">${currentUser.email} • <span class="role-badge ${currentUser.role}">${
+            currentUser.role
+          }</span></div>
+              </div>
+            </div>
+            <p style="color: var(--text-secondary); font-size: 0.85rem; margin-top: 8px">User ID: ${currentUser.id}</p>
+          `;
+          tokenDisplay.value = authToken;
+          userInfo.textContent = currentUser.email;
+          userInfo.classList.remove("hidden");
+        } else {
+          sessionInfo.innerHTML = '<p style="color: var(--text-secondary)">Not logged in</p>';
+          tokenDisplay.value = "";
+          userInfo.classList.add("hidden");
+        }
+      }
+
+      // ============================================
+      // Socket.IO
+      // ============================================
+      function connectSocket() {
+        if (socket) socket.disconnect();
+
+        const baseUrl = document.getElementById("serverUrl").value;
+        socket = io(baseUrl, {
+          auth: { token: authToken },
+          transports: ["websocket", "polling"],
+        });
+
+        socket.on("connect", () => {
+          log("Socket connected", "success");
+          document.getElementById("socketStatus").classList.add("connected");
+          document.getElementById("socketStatusText").textContent = "Connected";
+        });
+
+        socket.on("disconnect", () => {
+          log("Socket disconnected", "warn");
+          document.getElementById("socketStatus").classList.remove("connected");
+          document.getElementById("socketStatusText").textContent = "Disconnected";
+        });
+
+        socket.on("channel-joined", (data) => {
+          log(`Joined channel: ${data.hostId}`, "success");
+          document.getElementById("chatInput").disabled = false;
+          document.getElementById("sendChatBtn").disabled = false;
+        });
+
+        socket.on("current-item", (data) => {
+          log(`Current item: ${data.currentItemType}`, "info");
+          handleCurrentItem(data);
+        });
+
+        socket.on("channel-offline", () => {
+          log("Channel went offline", "warn");
+          showViewerOffline();
+        });
+
+        socket.on("chat-history", (data) => {
+          const chatEl = document.getElementById("chatMessages");
+          chatEl.innerHTML = "";
+          data.messages.forEach(addChatMessage);
+        });
+
+        socket.on("new-message", addChatMessage);
+
+        socket.on("system-message", (data) => {
+          addChatMessage({ messageType: "system", content: data.content });
+        });
+
+        socket.on("host-live", (data) => {
+          log(`🔴 ${data.hostName} is now LIVE!`, "success");
+          showNotification(`${data.hostName} is now live!`, "info");
+        });
+
+        socket.on("join-request", (data) => {
+          log(`Join request from ${data.fanName}`, "info");
+          showNotification(`${data.fanName} wants to join your live!`, "info");
+          refreshRequests();
+        });
+
+        socket.on("join-approved", (data) => {
+          log("Your join request was APPROVED!", "success");
+          showNotification("You've been approved to join!", "success");
+          document.getElementById("joinRequestStatus").innerHTML = `
+            <span style="color: var(--success)">✓ Approved! Connecting to live...</span>
+          `;
+          // Connect to LiveKit as fan
+          connectAsApprovedFan(data);
+        });
+
+        socket.on("join-rejected", () => {
+          log("Your join request was rejected", "warn");
+          showNotification("Your request was declined", "error");
+          document.getElementById("joinRequestStatus").innerHTML = `
+            <span style="color: var(--error)">✗ Request declined</span>
+          `;
+        });
+      }
+
+      // ============================================
+      // Viewer
+      // ============================================
+      function startWatching() {
+        const hostId = document.getElementById("viewerHostId").value.trim();
+        if (!hostId) {
+          showNotification("Please enter a Host ID", "error");
+          return;
+        }
+        currentHostId = hostId;
+        socket.emit("join-channel", hostId);
+        document.getElementById("requestJoinBtn").disabled = false;
+        log(`Watching host: ${hostId}`, "info");
+      }
+
+      function stopWatching() {
+        if (currentHostId) {
+          socket.emit("leave-channel", currentHostId);
+          currentHostId = null;
+        }
+        disconnectViewerLiveKit();
+        showViewerOffline();
+        document.getElementById("chatInput").disabled = true;
+        document.getElementById("sendChatBtn").disabled = true;
+        document.getElementById("requestJoinBtn").disabled = true;
+      }
+
+      async function handleCurrentItem(data) {
+        const { currentItemType, videoUrl, videoTitle, startedAt, endsAt } = data;
+
+        if (currentItemType === "video") {
+          showViewerVideo(videoUrl, videoTitle, startedAt, endsAt);
+        } else if (currentItemType === "live") {
+          await showViewerLive(data);
+        }
+      }
+
+      function showViewerVideo(url, title, startedAt, endsAt) {
+        disconnectViewerLiveKit();
+        document.getElementById("viewerLiveGrid").classList.remove("active");
+        document.getElementById("viewerLiveBadge").classList.add("hidden");
+        document.getElementById("viewerVideoBadge").classList.remove("hidden");
+
+        if (url) {
+          document.getElementById("viewerVideo").src = url;
+          document.getElementById("viewerVideo").style.display = "block";
+          document.getElementById("viewerPlaceholder").style.display = "none";
+          document
+            .getElementById("viewerVideo")
+            .play()
+            .catch(() => {});
+        }
+
+        document.getElementById("viewerTitle").textContent = title || "Video";
+        document.getElementById("viewerMeta").textContent = "Video";
+        startProgressUpdate(startedAt, endsAt);
+        log(`Playing video: ${title}`, "success");
+      }
+
+      async function showViewerLive(data) {
+        document.getElementById("viewerVideo").style.display = "none";
+        document.getElementById("viewerVideo").pause();
+        document.getElementById("viewerLiveBadge").classList.remove("hidden");
+        document.getElementById("viewerVideoBadge").classList.add("hidden");
+        document.getElementById("viewerTitle").textContent = "Live Session";
+        document.getElementById("viewerMeta").textContent = "LIVE";
+
+        try {
+          const tokenData = await api("/livekit/token", {
+            method: "POST",
+            body: JSON.stringify({ hostId: currentHostId }),
+          });
+          await connectViewerLiveKit(tokenData.wsUrl, tokenData.token);
+        } catch (error) {
+          log("Error connecting to live: " + error.message, "error");
+        }
+      }
+
+      async function connectViewerLiveKit(wsUrl, token) {
+        if (viewerLivekitRoom) await viewerLivekitRoom.disconnect();
+
+        viewerLivekitRoom = new Room({ adaptiveStream: true, dynacast: true });
+
+        viewerLivekitRoom.on(RoomEvent.Connected, () => {
+          log("Connected to LiveKit (viewer)", "success");
+          document.getElementById("viewerPlaceholder").style.display = "none";
+          document.getElementById("viewerLiveGrid").classList.add("active");
+        });
+
+        viewerLivekitRoom.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+          if (track.kind === "video") addViewerParticipant(participant, track);
+          else if (track.kind === "audio") track.attach();
+        });
+
+        viewerLivekitRoom.on(RoomEvent.ParticipantDisconnected, (participant) => {
+          removeViewerParticipant(participant);
+        });
+
+        await viewerLivekitRoom.connect(wsUrl, token);
+
+        viewerLivekitRoom.remoteParticipants.forEach((p) => {
+          p.trackPublications.forEach((pub) => {
+            if (pub.track?.kind === "video") addViewerParticipant(p, pub.track);
+            else if (pub.track?.kind === "audio") pub.track.attach();
+          });
+        });
+      }
+
+      function addViewerParticipant(participant, track) {
+        removeViewerParticipant(participant);
+        const isHost = participant.identity.startsWith("host-");
+        const container = document.createElement("div");
+        container.className = "participant-video";
+        container.id = `viewer-p-${participant.identity}`;
+        const video = document.createElement("video");
+        video.autoplay = true;
+        video.playsInline = true;
+        track.attach(video);
+        const label = document.createElement("div");
+        label.className = `participant-label ${isHost ? "host" : ""}`;
+        label.textContent = isHost ? "HOST" : participant.identity.replace("viewer-", "").substring(0, 8);
+        container.appendChild(video);
+        container.appendChild(label);
+        const grid = document.getElementById("viewerLiveGrid");
+        if (isHost) grid.insertBefore(container, grid.firstChild);
+        else grid.appendChild(container);
+        participants.set(participant.identity, container);
+        updateViewerGridLayout();
+      }
+
+      function removeViewerParticipant(participant) {
+        const container = participants.get(participant.identity);
+        if (container) {
+          container.remove();
+          participants.delete(participant.identity);
+          updateViewerGridLayout();
+        }
+      }
+
+      function updateViewerGridLayout() {
+        const grid = document.getElementById("viewerLiveGrid");
+        const count = participants.size;
+        grid.className = `live-grid active layout-${Math.min(count, 5)}`;
+        document.getElementById("viewerCount").textContent = `👁 ${count}`;
+      }
+
+      function disconnectViewerLiveKit() {
+        if (viewerLivekitRoom) {
+          viewerLivekitRoom.disconnect();
+          viewerLivekitRoom = null;
+        }
+        participants.clear();
+        document.getElementById("viewerLiveGrid").innerHTML = "";
+      }
+
+      function showViewerOffline() {
+        document.getElementById("viewerVideo").style.display = "none";
+        document.getElementById("viewerLiveGrid").classList.remove("active");
+        document.getElementById("viewerPlaceholder").style.display = "flex";
+        document.getElementById("viewerPlaceholder").querySelector("p").textContent = "Channel offline";
+        document.getElementById("viewerTitle").textContent = "Offline";
+        document.getElementById("viewerLiveBadge").classList.add("hidden");
+        document.getElementById("viewerVideoBadge").classList.add("hidden");
+      }
+
+      let progressInterval = null;
+      function startProgressUpdate(startedAt, endsAt) {
+        if (progressInterval) clearInterval(progressInterval);
+        const start = new Date(startedAt).getTime();
+        const end = new Date(endsAt).getTime();
+        const total = (end - start) / 1000;
+
+        function update() {
+          const elapsed = (Date.now() - start) / 1000;
+          const progress = Math.min(100, (elapsed / total) * 100);
+          document.getElementById("viewerProgress").style.width = `${progress}%`;
+          document.getElementById("viewerMeta").textContent = `${formatTime(elapsed)} / ${formatTime(total)}`;
+        }
+        update();
+        progressInterval = setInterval(update, 1000);
+      }
+
+      function formatTime(seconds) {
+        const m = Math.floor(seconds / 60);
+        const s = Math.floor(seconds % 60);
+        return `${m}:${s.toString().padStart(2, "0")}`;
+      }
+
+      // ============================================
+      // Join Request (Fan)
+      // ============================================
+      async function requestToJoin() {
+        if (!currentHostId) return;
+        try {
+          await api(`/join-requests/${currentHostId}`, { method: "POST" });
+          document.getElementById("joinRequestStatus").innerHTML = `
+            <span style="color: var(--warning)">⏳ Request sent. Waiting for host approval...</span>
+          `;
+          log("Join request sent", "info");
+        } catch (error) {
+          document.getElementById("joinRequestStatus").innerHTML = `
+            <span style="color: var(--error)">✗ ${error.message}</span>
+          `;
+          log("Join request failed: " + error.message, "error");
+        }
+      }
+
+      async function connectAsApprovedFan(data) {
+        const { token, wsUrl, roomName } = data;
+        try {
+          const room = new Room({ adaptiveStream: true, dynacast: true });
+
+          room.on(RoomEvent.Connected, () => {
+            log("Connected as approved fan!", "success");
+          });
+
+          const tracks = await createLocalTracks({
+            audio: true,
+            video: { resolution: { width: 640, height: 480 } },
+          });
+
+          await room.connect(wsUrl, token);
+
+          for (const track of tracks) {
+            await room.localParticipant.publishTrack(track);
+          }
+
+          log("Publishing your video/audio to the live session", "success");
+        } catch (error) {
+          log("Failed to join live: " + error.message, "error");
+        }
+      }
+
+      // ============================================
+      // Host
+      // ============================================
+      async function hostGoLive() {
+        try {
+          log("Getting host token...", "info");
+          const data = await api("/livekit/host-token", { method: "POST" });
+
+          const wsUrl = document.getElementById("hostWsUrl").value || data.wsUrl;
+
+          hostLivekitRoom = new Room({ adaptiveStream: true, dynacast: true });
+
+          hostLivekitRoom.on(RoomEvent.Connected, () => {
+            log("Connected to LiveKit as host", "success");
+            document.getElementById("hostLiveBadge").classList.remove("hidden");
+            document.getElementById("hostStatus").textContent = "Broadcasting";
+            document.getElementById("goLiveBtn").disabled = true;
+            document.getElementById("endLiveBtn").disabled = false;
+            document.getElementById("extendBtn").disabled = false;
+            document.getElementById("toggleVideoBtn").disabled = false;
+            document.getElementById("toggleAudioBtn").disabled = false;
+          });
+
+          hostLivekitRoom.on(RoomEvent.ParticipantConnected, () => updateHostParticipants());
+          hostLivekitRoom.on(RoomEvent.ParticipantDisconnected, () => updateHostParticipants());
+
+          hostLivekitRoom.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+            if (track.kind === "video") addHostRemoteParticipant(participant, track);
+            else if (track.kind === "audio") track.attach();
+          });
+
+          const tracks = await createLocalTracks({
+            audio: true,
+            video: { resolution: { width: 1280, height: 720, frameRate: 30 } },
+          });
+
+          await hostLivekitRoom.connect(wsUrl, data.token);
+
+          for (const track of tracks) {
+            await hostLivekitRoom.localParticipant.publishTrack(track);
+            if (track.kind === "video") {
+              hostVideoTrack = track;
+              track.attach(document.getElementById("hostLocalVideo"));
+              document.getElementById("hostLocalVideo").style.display = "block";
+              document.getElementById("hostPlaceholder").style.display = "none";
+            } else {
+              hostAudioTrack = track;
+            }
+          }
+
+          log("You are LIVE!", "success");
+          showNotification("You are now live!", "success");
+          refreshLiveStatus();
+        } catch (error) {
+          log("Failed to go live: " + error.message, "error");
+          showNotification(error.message, "error");
+        }
+      }
+
+      function addHostRemoteParticipant(participant, track) {
+        const grid = document.getElementById("hostLiveGrid");
+        if (!grid.classList.contains("active")) {
+          grid.classList.add("active");
+          document.getElementById("hostLocalVideo").style.display = "none";
+          // Move local video to grid
+          const localContainer = document.createElement("div");
+          localContainer.className = "participant-video";
+          localContainer.id = "host-local-container";
+          const localVideo = document.createElement("video");
+          localVideo.autoplay = true;
+          localVideo.muted = true;
+          localVideo.playsInline = true;
+          if (hostVideoTrack) hostVideoTrack.attach(localVideo);
+          const label = document.createElement("div");
+          label.className = "participant-label host";
+          label.textContent = "YOU (Host)";
+          localContainer.appendChild(localVideo);
+          localContainer.appendChild(label);
+          grid.appendChild(localContainer);
+        }
+
+        const container = document.createElement("div");
+        container.className = "participant-video";
+        container.id = `host-p-${participant.identity}`;
+        const video = document.createElement("video");
+        video.autoplay = true;
+        video.playsInline = true;
+        track.attach(video);
+        const label = document.createElement("div");
+        label.className = "participant-label";
+        label.textContent = participant.identity.replace("fan-", "").substring(0, 8);
+        container.appendChild(video);
+        container.appendChild(label);
+        grid.appendChild(container);
+        updateHostGridLayout();
+      }
+
+      function updateHostGridLayout() {
+        const grid = document.getElementById("hostLiveGrid");
+        const count = grid.children.length;
+        grid.className = `live-grid active layout-${Math.min(count, 5)}`;
+      }
+
+      function updateHostParticipants() {
+        const count = hostLivekitRoom ? hostLivekitRoom.remoteParticipants.size + 1 : 0;
+        document.getElementById("hostParticipants").textContent = `👥 ${count}`;
+      }
+
+      async function hostEndLive() {
+        try {
+          await api("/livekit/end-live", { method: "POST" });
+          if (hostLivekitRoom) {
+            await hostLivekitRoom.disconnect();
+            hostLivekitRoom = null;
+          }
+          if (hostVideoTrack) {
+            hostVideoTrack.stop();
+            hostVideoTrack = null;
+          }
+          if (hostAudioTrack) {
+            hostAudioTrack.stop();
+            hostAudioTrack = null;
+          }
+
+          document.getElementById("hostLocalVideo").style.display = "none";
+          document.getElementById("hostLiveGrid").innerHTML = "";
+          document.getElementById("hostLiveGrid").classList.remove("active");
+          document.getElementById("hostPlaceholder").style.display = "flex";
+          document.getElementById("hostLiveBadge").classList.add("hidden");
+          document.getElementById("hostStatus").textContent = "Not broadcasting";
+          document.getElementById("goLiveBtn").disabled = false;
+          document.getElementById("endLiveBtn").disabled = true;
+          document.getElementById("extendBtn").disabled = true;
+          document.getElementById("toggleVideoBtn").disabled = true;
+          document.getElementById("toggleAudioBtn").disabled = true;
+
+          log("Live session ended", "info");
+        } catch (error) {
+          log("Error ending live: " + error.message, "error");
+        }
+      }
+
+      async function extendLive() {
+        const seconds = parseInt(document.getElementById("extendSeconds").value, 10);
+        try {
+          const data = await api("/livekit/extend", {
+            method: "POST",
+            body: JSON.stringify({ extensionSec: seconds }),
+          });
+          log(`Extended by ${seconds}s. Total: ${data.totalExtension}s`, "success");
+          showNotification(`Extended by ${seconds} seconds`, "success");
+          refreshLiveStatus();
+        } catch (error) {
+          log("Extend failed: " + error.message, "error");
+          showNotification(error.message, "error");
+        }
+      }
+
+      async function refreshLiveStatus() {
+        try {
+          const data = await api("/livekit/status");
+          document.getElementById("extensionStat").textContent = `${data.extensionSec || 0}s`;
+          document.getElementById("maxExtensionStat").textContent = `${data.maxExtensionSec || 0}s`;
+        } catch (error) {}
+
+        try {
+          const data = await api("/join-requests/fans-count");
+          document.getElementById("fansStat").textContent = `${data.approvedFans}/${data.maxFans}`;
+        } catch (error) {}
+      }
+
+      function toggleVideo() {
+        if (hostVideoTrack) {
+          if (hostVideoTrack.isMuted) {
+            hostVideoTrack.unmute();
+            document.getElementById("toggleVideoBtn").textContent = "📷 Disable Camera";
+          } else {
+            hostVideoTrack.mute();
+            document.getElementById("toggleVideoBtn").textContent = "📷 Enable Camera";
+          }
+        }
+      }
+
+      function toggleAudio() {
+        if (hostAudioTrack) {
+          if (hostAudioTrack.isMuted) {
+            hostAudioTrack.unmute();
+            document.getElementById("toggleAudioBtn").textContent = "🎤 Mute Mic";
+          } else {
+            hostAudioTrack.mute();
+            document.getElementById("toggleAudioBtn").textContent = "🎤 Unmute Mic";
+          }
+        }
+      }
+
+      // ============================================
+      // Join Requests (Host)
+      // ============================================
+      async function refreshRequests() {
+        try {
+          const data = await api("/join-requests/pending");
+          const container = document.getElementById("pendingRequests");
+
+          if (data.requests.length === 0) {
+            container.innerHTML = '<p style="color: var(--text-secondary)">No pending requests</p>';
+          } else {
+            container.innerHTML = data.requests
+              .map(
+                (r) => `
+              <div class="list-item">
+                <div class="list-item-avatar">${r.fanName[0].toUpperCase()}</div>
+                <div class="list-item-info">
+                  <div class="list-item-name">${r.fanName}</div>
+                  <div class="list-item-meta">${r.fanEmail}</div>
+                </div>
+                <div class="btn-group">
+                  <button class="btn btn-sm btn-success" onclick="approveRequest('${r.id}')">✓</button>
+                  <button class="btn btn-sm btn-danger" onclick="rejectRequest('${r.id}')">✗</button>
+                </div>
+              </div>
+            `
+              )
+              .join("");
+          }
+
+          document.getElementById("approvedCount").textContent = data.count;
+          document.getElementById("slotsAvailable").textContent = data.maxFans - data.count;
+        } catch (error) {
+          log("Error loading requests: " + error.message, "error");
+        }
+      }
+
+      async function approveRequest(requestId) {
+        try {
+          await api(`/join-requests/${requestId}/approve`, { method: "POST" });
+          log("Request approved", "success");
+          refreshRequests();
+        } catch (error) {
+          log("Approve failed: " + error.message, "error");
+          showNotification(error.message, "error");
+        }
+      }
+
+      async function rejectRequest(requestId) {
+        try {
+          await api(`/join-requests/${requestId}/reject`, { method: "POST" });
+          log("Request rejected", "info");
+          refreshRequests();
+        } catch (error) {
+          log("Reject failed: " + error.message, "error");
+        }
+      }
+
+      // ============================================
+      // Follow
+      // ============================================
+      async function followHost() {
+        const hostId = document.getElementById("followHostId").value.trim();
+        if (!hostId) return;
+        try {
+          await api(`/follow/${hostId}`, { method: "POST" });
+          document.getElementById("followStatus").innerHTML =
+            '<span style="color: var(--success)">✓ Now following</span>';
+          log("Followed host", "success");
+        } catch (error) {
+          document.getElementById(
+            "followStatus"
+          ).innerHTML = `<span style="color: var(--error)">✗ ${error.message}</span>`;
+        }
+      }
+
+      async function unfollowHost() {
+        const hostId = document.getElementById("followHostId").value.trim();
+        if (!hostId) return;
+        try {
+          await api(`/follow/${hostId}`, { method: "DELETE" });
+          document.getElementById("followStatus").innerHTML =
+            '<span style="color: var(--text-secondary)">Unfollowed</span>';
+          log("Unfollowed host", "info");
+        } catch (error) {
+          document.getElementById(
+            "followStatus"
+          ).innerHTML = `<span style="color: var(--error)">✗ ${error.message}</span>`;
+        }
+      }
+
+      async function checkFollowStatus() {
+        const hostId = document.getElementById("followHostId").value.trim();
+        if (!hostId) return;
+        try {
+          const data = await api(`/follow/${hostId}/status`);
+          document.getElementById("followStatus").innerHTML = data.isFollowing
+            ? '<span style="color: var(--success)">✓ Following</span>'
+            : '<span style="color: var(--text-secondary)">Not following</span>';
+        } catch (error) {
+          document.getElementById(
+            "followStatus"
+          ).innerHTML = `<span style="color: var(--error)">✗ ${error.message}</span>`;
+        }
+      }
+
+      async function loadFollowing() {
+        try {
+          const data = await api("/follow/following");
+          const container = document.getElementById("followingList");
+
+          if (data.hosts.length === 0) {
+            container.innerHTML = '<p style="color: var(--text-secondary)">Not following anyone</p>';
+          } else {
+            container.innerHTML = data.hosts
+              .map(
+                (h) => `
+              <div class="list-item">
+                <div class="list-item-avatar host">${h.displayName[0].toUpperCase()}</div>
+                <div class="list-item-info">
+                  <div class="list-item-name">${h.displayName}</div>
+                  <div class="list-item-meta">${h.email}</div>
+                </div>
+                <button class="btn btn-sm btn-secondary" onclick="document.getElementById('viewerHostId').value='${
+                  h.hostId
+                }'; document.querySelector('[data-tab=viewer]').click();">Watch</button>
+              </div>
+            `
+              )
+              .join("");
+          }
+        } catch (error) {
+          log("Error loading following: " + error.message, "error");
+        }
+      }
+
+      // ============================================
+      // Chat
+      // ============================================
+      function addChatMessage(msg) {
+        const chatEl = document.getElementById("chatMessages");
+        const div = document.createElement("div");
+        div.className = `chat-message ${msg.messageType || "text"}`;
+
+        if (msg.messageType === "system") {
+          div.innerHTML = `<span>${msg.content}</span>`;
+        } else {
+          const time = new Date(msg.createdAt || Date.now()).toLocaleTimeString();
+          div.innerHTML = `
+            <div class="chat-message-header">
+              <span class="chat-sender ${msg.senderRole || ""}">${msg.senderName || "User"}</span>
+              <span class="chat-time">${time}</span>
+            </div>
+            <div class="chat-content">${escapeHtml(msg.content)}</div>
+          `;
+        }
+
+        chatEl.appendChild(div);
+        chatEl.scrollTop = chatEl.scrollHeight;
+      }
+
+      function sendChat() {
+        const input = document.getElementById("chatInput");
+        const content = input.value.trim();
+        if (!content || !socket) return;
+        socket.emit("chat-message", { content });
+        input.value = "";
+      }
+
+      document.getElementById("chatInput").addEventListener("keypress", (e) => {
+        if (e.key === "Enter") sendChat();
+      });
+
+      function escapeHtml(text) {
+        const div = document.createElement("div");
+        div.textContent = text;
+        return div.innerHTML;
+      }
+
+      // ============================================
+      // Logs
+      // ============================================
+      function clearLogs() {
+        document.getElementById("activityLogs").innerHTML = '<div class="log-entry">Logs cleared</div>';
+      }
+
+      // Init
+      log("Dashboard ready. Login to get started.", "info");
+    </script>
+  </body>
+</html>

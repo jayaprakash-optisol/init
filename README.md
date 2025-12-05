@@ -1,15 +1,31 @@
-# Live Streaming Backend POC
+# Live Streaming Backend
 
 A TV-style social media live streaming backend built with Node.js, TypeScript, Express, BullMQ, LiveKit, and Socket.IO.
 
+## 📚 Documentation
+
+- **[Full App Flow Documentation](docs/APP_FLOW.md)** - Complete system documentation
+- **[API Reference](docs/API_REFERENCE.md)** - Detailed API documentation
+- **[Test Requests](test-playlist.http)** - VS Code REST Client examples
+
 ## Features
 
+### Core
 - 🎬 **Hourly Playlists**: Schedule playlists with VOD and LIVE slots
 - 🔄 **Automatic Transitions**: Backend automatically switches between VOD → LIVE → VOD
 - ⏰ **Job Scheduling**: BullMQ for reliable playlist execution
 - 🎥 **Live Streaming**: LiveKit integration for real-time video
 - 📡 **Real-time Updates**: Socket.IO for instant channel state broadcasts
 - 🔐 **Authentication**: JWT-based auth with role support (admin, host, fan)
+
+### Advanced
+- ⏱️ **Live Extension**: Hosts can extend live sessions (auto-compresses remaining videos)
+- ⏭️ **Auto-Skip**: Automatically skips live slots if host doesn't join (30s grace period)
+- 🎬 **Fill Videos**: Fills skipped live time with random videos from library
+- 👥 **Follow System**: Fans can follow hosts and get notifications when they go live
+- 🙋 **Join Requests**: Fans can request to join live (max 4 fans, host approves/rejects)
+- 💬 **Real-time Chat**: Chat during live sessions with message persistence
+- 🔔 **Notifications**: Socket.IO notifications for host-live, join-approved/rejected
 
 ## Tech Stack
 
@@ -104,23 +120,40 @@ backend/
 │   │   ├── User.ts       # User model
 │   │   ├── Video.ts      # Video model
 │   │   ├── Playlist.ts   # Playlist model
-│   │   └── ChannelState.ts # Channel state model
+│   │   ├── ChannelState.ts # Channel state model
+│   │   ├── ChatMessage.ts  # Chat message model
+│   │   ├── Follow.ts     # Follow relationship model
+│   │   └── JoinRequest.ts  # Join request model
 │   ├── services/         # Business logic
 │   │   ├── authService.ts
 │   │   ├── playlistService.ts
 │   │   ├── livekitService.ts
-│   │   └── channelStateService.ts
+│   │   ├── channelStateService.ts
+│   │   ├── chatService.ts
+│   │   ├── followService.ts
+│   │   ├── joinRequestService.ts
+│   │   └── autoSkipService.ts
 │   ├── queues/           # BullMQ queues & workers
-│   │   └── playlistQueue.ts
+│   │   ├── playlistQueue.ts
+│   │   └── index.ts
 │   ├── routes/           # Express routes
 │   │   ├── authRoutes.ts
 │   │   ├── playlistRoutes.ts
 │   │   ├── livekitRoutes.ts
-│   │   └── videoRoutes.ts
+│   │   ├── videoRoutes.ts
+│   │   ├── chatRoutes.ts
+│   │   ├── followRoutes.ts
+│   │   └── joinRequestRoutes.ts
 │   ├── realtime/         # Socket.IO
 │   │   └── socketManager.ts
 │   ├── app.ts            # Express app setup
 │   └── server.ts         # Server entry point
+├── docs/                 # Documentation
+│   ├── APP_FLOW.md       # Complete app flow documentation
+│   └── API_REFERENCE.md  # API reference
+├── test/                 # Test files
+│   └── dashboard.html    # All-in-one test dashboard
+├── test-playlist.http    # VS Code REST Client tests
 ├── package.json
 ├── tsconfig.json
 └── README.md
@@ -286,9 +319,9 @@ docker-compose up -d
 npm run dev
 ```
 
-## Quick Testing with Webcam
+## Quick Testing with Dashboard
 
-For rapid testing of video-to-live transitions:
+For rapid testing of all features:
 
 1. **Start services:**
 
@@ -297,30 +330,34 @@ For rapid testing of video-to-live transitions:
    npm run dev
    ```
 
-2. **Create test data** using `requests.http` (VS Code REST Client):
+2. **Open the Test Dashboard:**
+   
+   Open `test/dashboard.html` in your browser
 
-   - Register admin and host users
-   - Login as admin
-   - Create a short test video (60 sec)
-   - Create a quick test playlist (section 9.1) with 1-min items:
-     - Video: 60 sec
-     - Live: 60 sec
-     - Video: 60 sec
+3. **Create test data:**
 
-3. **Wait for the live slot** (2nd minute of the playlist)
+   - **Auth Tab**: Register as Admin, Host, and Fan (3 users)
+   - Use `test-playlist.http` to create videos and playlists
 
-4. **Get host token:**
+4. **Test as Viewer:**
 
-   - Login as host
-   - Call `POST /api/livekit/host-token`
-   - Copy the token from the response
+   - Login as Fan → Viewer Tab
+   - Enter Host ID → Click "Watch"
+   - Video plays, transitions to live automatically
 
-5. **Open the webcam test page:**
-   - Open `test/webcam-test.html` in your browser
-   - Paste the token
-   - Click "Connect & Go Live"
+5. **Test as Host:**
 
-You should see your webcam stream being published to LiveKit!
+   - Login as Host → Host Tab
+   - Click "Get Token & Go Live" during live slot
+   - Approve fan join requests in Join Requests Tab
+
+6. **Test Join Requests:**
+
+   - Fan: Request to join (Viewer Tab)
+   - Host: Approve request (Join Requests Tab)
+   - Fan automatically connects with webcam
+
+7. **Chat is always available** in the sidebar when connected!
 
 ## License
 

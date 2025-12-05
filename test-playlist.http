@@ -167,7 +167,7 @@ Authorization: Bearer {{adminToken}}
 
 {
   "hostId": "{{hostId}}",
-  "hourStart": "2025-11-28T11:45:00.000Z",
+  "hourStart": "2025-11-28T14:32:00.000Z",
   "items": [
     {
       "order": 1,
@@ -246,6 +246,162 @@ Authorization: Bearer {{adminToken}}
 
 ### Copy this token to test/fan-test.html to join as a fan!
 ### Response will contain: { token, roomName, wsUrl }
+
+###
+
+### ============================================
+### 10. LIVE EXTENSION & STATUS (Host Only)
+### ============================================
+### These endpoints allow the host to manage their live session
+
+### Get Live Status
+# Shows current live session info including extension limits
+GET {{baseUrl}}/livekit/status
+Authorization: Bearer {{hostToken}}
+
+###
+
+### Extend Live Session
+# Extend the live session by specified seconds (max 900s / 15min per request)
+# This will compress remaining video durations to stay within 1-hour limit
+POST {{baseUrl}}/livekit/extend
+Content-Type: application/json
+Authorization: Bearer {{hostToken}}
+
+{
+  "extensionSec": 60
+}
+
+###
+
+### End Live Session Early
+# Ends the current live session and transitions to next item or fill video
+POST {{baseUrl}}/livekit/end-live
+Authorization: Bearer {{hostToken}}
+
+###
+
+### ============================================
+### NOTES ON AUTO-SKIP FEATURE
+### ============================================
+### - When a live slot starts, host has 30 seconds to join (grace period)
+### - If host doesn't join within grace period, the live slot is auto-skipped
+### - The remaining time is filled with random videos from the library
+### - System broadcasts "Live session skipped - host didn't join" message
+
+### ============================================
+### NOTES ON LIVE EXTENSION
+### ============================================
+### - Host can only extend when they are actually live (joined the room)
+### - Extension compresses remaining video durations
+### - Total playlist cannot exceed original hourEnd
+### - Max extension per request: 15 minutes (900 seconds)
+
+### ============================================
+### 11. WATCHING THE STREAM (VIEWER)
+### ============================================
+### 1. Open test/viewer.html in your browser
+### 2. Enter the Host ID you want to watch
+### 3. Enter your JWT token (from login response)
+### 4. Click "Watch"
+### 5. The viewer will automatically:
+###    - Play videos when video items are active
+###    - Show live stream when live items are active
+###    - Show progress bar and current item info
+###    - Auto-transition between items
+
+###
+
+### ============================================
+### 12. FOLLOW SYSTEM
+### ============================================
+
+### Follow a Host (as fan/admin)
+POST {{baseUrl}}/follow/{{hostId}}
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Unfollow a Host
+DELETE {{baseUrl}}/follow/{{hostId}}
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Check if Following a Host
+GET {{baseUrl}}/follow/{{hostId}}/status
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get Hosts You're Following
+GET {{baseUrl}}/follow/following
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get Followers of a Host
+GET {{baseUrl}}/follow/{{hostId}}/followers
+Authorization: Bearer {{hostToken}}
+
+###
+
+### Get Follower Count
+GET {{baseUrl}}/follow/{{hostId}}/count
+
+###
+
+### ============================================
+### 13. JOIN REQUEST SYSTEM (Fan Joins Live)
+### ============================================
+### During a live session, fans can request to join
+### Host approves/rejects, approved fans get LiveKit token
+
+### Fan Requests to Join (run as fan/admin during live slot)
+POST {{baseUrl}}/join-requests/{{hostId}}
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Host Gets Pending Requests
+GET {{baseUrl}}/join-requests/pending
+Authorization: Bearer {{hostToken}}
+
+###
+
+### Host Approves a Request (replace REQUEST_ID with actual ID)
+# @name approve_request
+POST {{baseUrl}}/join-requests/REQUEST_ID/approve
+Authorization: Bearer {{hostToken}}
+
+###
+
+### Host Rejects a Request
+POST {{baseUrl}}/join-requests/REQUEST_ID/reject
+Authorization: Bearer {{hostToken}}
+
+###
+
+### Get Current Approved Fans Count
+GET {{baseUrl}}/join-requests/fans-count
+Authorization: Bearer {{hostToken}}
+
+###
+
+### ============================================
+### NOTES ON FOLLOW SYSTEM
+### ============================================
+### - Followers receive "host-live" notification via Socket.IO when host goes live
+### - Connect to Socket.IO with auth token to receive notifications
+### - Notifications include: hostId, hostName, roomName, message
+
+### ============================================
+### NOTES ON JOIN REQUEST SYSTEM
+### ============================================
+### - Max 4 fans can join a live session (excluding host)
+### - Join requests expire after 60 seconds if not responded
+### - Approved fans receive LiveKit token via Socket.IO "join-approved" event
+### - Rejected fans receive "join-rejected" event
 
 ###
 

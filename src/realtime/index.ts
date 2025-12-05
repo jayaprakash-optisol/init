@@ -5,5 +5,8 @@ export {
   getChannelSubscriberCount,
   getActiveChannels,
   closeSocketIO,
+  broadcastChatMessage,
+  broadcastSystemMessage,
+  getChannelOnlineUsers,
 } from './socketManager';
 

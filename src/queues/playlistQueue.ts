@@ -1,6 +1,7 @@
 import { Queue, Worker, Job } from "bullmq";
+import { Types } from "mongoose";
 import { getRedisConnection } from "../config/redis";
-import { Playlist, IPlaylistDocument, IPlaylistItem } from "../models";
+import { Playlist, IPlaylistDocument, IPlaylistItem, Video } from "../models";
 import { updateChannelState, clearChannelState } from "../services/channelStateService";
 import { updatePlaylistStatus } from "../services/playlistService";
 
@@ -139,6 +140,12 @@ export function createPlaylistWorker(): Worker<PlaylistItemJobData> {
         return;
       }
 
+      // Handle fill videos (negative itemIndex indicates fill video)
+      if (itemIndex < -1) {
+        await handleFillVideo(playlistId, hostId, itemId, startedAt, endsAt);
+        return;
+      }
+
       // Get the playlist
       const playlist = await Playlist.findById(playlistId);
       if (!playlist) {
@@ -182,6 +189,48 @@ export function createPlaylistWorker(): Worker<PlaylistItemJobData> {
   });
 
   return worker;
+}
+
+/**
+ * Handle fill video jobs
+ */
+async function handleFillVideo(
+  playlistId: string,
+  hostId: string,
+  itemId: string, // Format: fill-{videoId}
+  startedAt: string,
+  endsAt: string
+): Promise<void> {
+  // Extract video ID from itemId
+  const videoId = itemId.replace("fill-", "");
+
+  // Get the video
+  const video = await Video.findById(videoId);
+  if (!video) {
+    console.error(`Fill video ${videoId} not found`);
+    return;
+  }
+
+  // Create a temporary playlist item for the fill video
+  const fillItem: IPlaylistItem = {
+    _id: new Types.ObjectId(),
+    order: -1,
+    type: "video",
+    durationSec: Math.floor((new Date(endsAt).getTime() - new Date(startedAt).getTime()) / 1000),
+    videoId: video._id,
+  };
+
+  // Update channel state
+  await updateChannelState({
+    hostId,
+    playlistId,
+    item: fillItem,
+    startedAt: new Date(startedAt),
+    endsAt: new Date(endsAt),
+    isFillVideo: true,
+  });
+
+  console.log(`🎬 Playing fill video: ${video.title}`);
 }
 
 /**
